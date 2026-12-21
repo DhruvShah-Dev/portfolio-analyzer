@@ -63,12 +63,17 @@ $env:SEC_USER_AGENT = "Your Name your-email@example.com"        # PowerShell
 | Hedge fund holdings (13F), insider trades (Form 4) | SEC EDGAR |
 | Style factors | Ken French data library |
 
+Each source has its own terms; see [DISCLAIMER.md](DISCLAIMER.md). Not affiliated with any of them, or with any fund or company shown.
+
 ## Honest limits
 
 - Index lists are today's members, so backtests carry **survivorship bias**.
 - 13F filings show long US stocks only and arrive up to 45 days late. Names are matched to tickers by text.
 - Backtests are walk-forward and include trading costs, but a few years of data cannot prove skill.
-- Educational tool, not investment advice.
+
+## Disclaimer
+
+**Educational tool, not investment advice.** All results are hypothetical, and past performance does not predict future returns. Data can be wrong or late. The author is not an investment adviser and accepts no liability for losses. Read the full [DISCLAIMER.md](DISCLAIMER.md) before using it.
 
 ## Develop
 
@@ -79,4 +84,4 @@ python -m pytest tests
 
 `backtest.py` holds the walk-forward engine every strategy runs through; pages in `pages/` only draw screens.
 
-MIT licensed.
+MIT licensed, provided as is, without warranty.

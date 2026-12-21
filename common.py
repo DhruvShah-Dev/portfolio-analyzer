@@ -8,11 +8,17 @@ DEFAULT_HOLDINGS = pd.DataFrame({"Ticker": ["AAPL", "MSFT", "GOOGL", "JPM", "XOM
                                  "Weight": [20.0] * 5})
 
 
-def page(title: str, subtitle: str = "Educational tool using free historical data. Not investment advice."):
-    """Page config, title and one-line subtitle (call first on every page)."""
+NOTICE = ("Educational tool, not investment advice. Results are hypothetical; "
+          "past performance does not predict future returns.")
+
+
+def page(title: str, subtitle: str | None = None):
+    """Page config, title, optional subtitle and the standing notice (call first on every page)."""
     st.set_page_config(page_title=title, layout="wide")
     st.title(title)
-    st.caption(subtitle)
+    if subtitle:
+        st.caption(subtitle)
+    st.caption(NOTICE)
 
 
 def get_portfolio() -> dict:
