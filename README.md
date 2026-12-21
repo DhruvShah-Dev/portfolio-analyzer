@@ -2,8 +2,6 @@
 
 **Analyze a US stock portfolio, test strategies without fooling yourself, and see what hedge funds and insiders are doing. Free data, no API keys.**
 
-[![Deploy on Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/deploy?repository=DhruvShah-Dev/portfolio-analyzer&branch=main&mainModule=Home.py)
-
 ## What you can do
 
 | Page | Answers |
@@ -16,30 +14,27 @@
 
 Enter tickers and weights, or upload a broker CSV (`Ticker` plus `Weight`, `Shares` or `Value`).
 
-## Run it
+## Run it on your computer
+
+Needs Python 3.11 or newer. Nothing is hosted: the app runs locally in your browser.
 
 ```bash
+git clone https://github.com/DhruvShah-Dev/portfolio-analyzer.git
+cd portfolio-analyzer
 pip install -r requirements.txt
 python -m streamlit run Home.py
 ```
 
-Hedge-fund and insider data come from SEC EDGAR, which requires a contact in each request. Everything else works without it.
+It opens at http://localhost:8501 with a sample portfolio, so you can click around right away.
+
+**Optional: hedge-fund and insider pages.** These use SEC EDGAR, which requires a contact in each request. Set it in the same terminal before starting the app (the value is never saved to any file):
 
 ```bash
-export SEC_USER_AGENT="Your Name your-email@example.com"        # bash
+export SEC_USER_AGENT="Your Name your-email@example.com"        # bash / macOS / Linux
 $env:SEC_USER_AGENT = "Your Name your-email@example.com"        # PowerShell
 ```
 
-Optional: set `ANTHROPIC_API_KEY` (or run `ant auth login`) for the Claude-written report.
-
-## Deploy your own public copy
-
-1. Fork this repo, then click the **Deploy on Streamlit** badge above (set the repository to your fork).
-2. Main file: `Home.py`. Python 3.11 or newer.
-3. In **Settings > Secrets**, add `SEC_USER_AGENT = "Your Name your-email@example.com"` to enable fund and insider pages.
-4. Do not add an Anthropic key to a public app: visitors would spend your credits.
-
-Yahoo Finance sometimes rate-limits shared cloud servers; if prices fail to load, retry later.
+**Optional: Claude-written report.** Set `ANTHROPIC_API_KEY` (or run `ant auth login`). Without it, the report page uses a built-in summary.
 
 ## Data
 
