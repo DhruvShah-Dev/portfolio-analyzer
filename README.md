@@ -14,6 +14,24 @@
 
 Enter tickers and weights, or upload a broker CSV (`Ticker` plus `Weight`, `Shares` or `Value`).
 
+## Screenshots
+
+**Strategy Lab: copy a hedge fund's 13F portfolio.** Berkshire rarely trades, so copying on the filing date (what you could really do) and at quarter end (impossible) nearly overlap.
+
+![Berkshire clone backtest: growth of $1 for the filing-date copy, quarter-end copy and SPY](docs/images/clone-berkshire.png)
+
+**A fast trader is different.** For Renaissance Technologies the impossible quarter-end copy soars, while the realistic filing-date copy tracks SPY. The gap is the cost of the filing lag.
+
+![Renaissance clone backtest with controls, growth chart and statistics table](docs/images/clone-renaissance.png)
+
+**Coverage check.** Fund filings list company names, not tickers. Every quarter shows how much of the top holdings was matched.
+
+![Data coverage per quarter: 97% to 100% of top holdings matched](docs/images/clone-coverage.png)
+
+**Smart Money: funds and insiders.** Officers and directors are kept apart from 10% holders, so a large investor building a stake is not mistaken for insider buying.
+
+![Insider scan table splitting officer/director trades from 10%-holder trades](docs/images/insider-scan.png)
+
 ## Run it on your computer
 
 Needs Python 3.11 or newer. Nothing is hosted: the app runs locally in your browser.
