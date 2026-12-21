@@ -38,8 +38,8 @@ if "factor_result" in st.session_state:
 with st.expander("Facts the report is based on"):
     st.json(facts, expanded=False)
 
-st.caption("Uses Claude when a credential is configured (sends tickers, weights and summary stats); "
-           "otherwise a built-in summary.")
+st.caption("Uses Claude when a credential is configured (sends tickers, weights and summary stats to "
+           "Anthropic); otherwise a built-in summary. AI text can be wrong.")
 if st.button("Generate report", type="primary"):
     with st.spinner("Writing"):
         text, src = report.ai_report(facts)
