@@ -1,6 +1,16 @@
-# Portfolio Analyzer
+# Portfolio Toolkit
 
 **Analyze a US stock portfolio, test strategies without fooling yourself, and see what hedge funds and insiders are doing. Free data, no API keys.**
+
+## Three parts, one toolkit
+
+| Part | What it is | Where |
+|---|---|---|
+| **Portfolio Analyzer** (app) | Streamlit app: analyze a portfolio, backtest strategies with realistic filing lags, follow funds and insiders. | This page |
+| **Research report** | Investment-committee style review: did an equal-industry U.S. allocation beat the broad market after costs, risk and factors? | [research/](research/README.md) |
+| **Trading research** | Streamlit lab for single-stock rules (buy-and-hold, moving averages, RSI) and a five-session direction model, with honest out-of-sample checks. | [trading-research/](trading-research/README.md) |
+
+They share one habit: report results that survive costs, lags and out-of-sample tests, and say so when they do not. The three parts use separate data and requirements files, so run each from its own folder.
 
 ## What you can do
 
@@ -81,6 +91,8 @@ Each source has its own terms; see [DISCLAIMER.md](DISCLAIMER.md). Not affiliate
 pip install -r requirements-dev.txt
 python -m pytest tests
 ```
+
+The research and trading-research folders have their own checks (`python research/validate.py` and `cd trading-research && python -m pytest`).
 
 `backtest.py` holds the walk-forward engine every strategy runs through; pages in `pages/` only draw screens.
 
