@@ -1,4 +1,4 @@
-"""Tail-risk metrics, Monte Carlo projections and historical stress tests."""
+"""Tail-risk metrics and historical stress tests."""
 from __future__ import annotations
 
 import numpy as np
@@ -21,23 +21,6 @@ def var_cvar(r: pd.Series, level: float = 0.95) -> dict:
     return {"VaR": float(-q), "CVaR": float(-r[r <= q].mean())}
 
 
-def monte_carlo(r: pd.Series, horizon: int = 252, n: int = 2000, block: int = 5,
-                seed: int = 0) -> dict:
-    """Block-bootstrap `n` future paths of `horizon` days from historical returns."""
-    rng = np.random.default_rng(seed)
-    x = r.values
-    nb = int(np.ceil(horizon / block))
-    starts = rng.integers(0, len(x) - block, size=(n, nb))
-    paths = np.concatenate([x[starts + k][..., None] for k in range(block)], axis=2)
-    paths = paths.reshape(n, nb * block)[:, :horizon]
-    growth = np.cumprod(1 + paths, axis=1)
-    pct = pd.DataFrame({f"p{q}": np.percentile(growth, q, axis=0) for q in (5, 25, 50, 75, 95)})
-    end = growth[:, -1]
-    return {"percentiles": pct, "end": end, "prob_loss": float((end < 1).mean()),
-            "median": float(np.median(end) - 1),
-            "worst5": float(np.percentile(end, 5) - 1)}
-
-
 def stress_test(tickers, weights, scenarios=SCENARIOS) -> pd.DataFrame:
     """Replay each historical window; holdings with no data then are dropped
     and the rest renormalized (the coverage column says how much was usable)."""
@@ -54,8 +37,7 @@ def stress_test(tickers, weights, scenarios=SCENARIOS) -> pd.DataFrame:
         row = {"Scenario": name, "Coverage": cov}
         if cov >= 0.2:
             ww = w[ok] / w[ok].sum()
-            r = m.daily_returns(win[ok]).values @ ww.values
-            cum = np.cumprod(1 + r)
+            cum = (win[ok] / win[ok].iloc[0]).values @ ww.values      # bought at the start and held, as on the Risk page
             row["Portfolio"] = cum[-1] - 1
             row["Max drawdown"] = float((cum / np.maximum.accumulate(cum) - 1).min())
         if "SPY" in win and win["SPY"].notna().all():

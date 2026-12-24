@@ -6,6 +6,7 @@ import streamlit as st
 import metrics as m
 import report
 import risk
+import common as K
 from common import get_portfolio, page
 from data import load_prices
 

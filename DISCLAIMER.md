@@ -18,7 +18,8 @@ Portfolio Analyzer is a free, open-source educational and research tool. By usin
 
 ## Known limits of the data and methods
 
-- **Survivorship bias:** S&P 100 and S&P 500 backtests use today's index members, which flatters results.
+- **Signals and forecasts:** BUY / HOLD / SELL, stops, targets and ranges are statistical outputs on past prices. They are often wrong; the Scorecard and Track Record pages show how often.
+- **Survivorship bias:** model and strategy backtests buy a stock only after it joined the S&P 500, but companies that later left the index are missing. The Strategy Lab page uses today's members for its whole history. Both flatter results.
 - **13F filings** show only long US-listed equity positions of large managers, are reported quarterly and arrive up to 45 days after quarter end. A fund may have already sold what you see. Matching fund holdings to tickers is done by text and can be wrong.
 - **Form 4 data** (insider trades) is parsed automatically and may be incomplete or misclassified. Insider buying is not a guarantee of anything.
 - Funds and companies named in the app are shown only because they file public reports. Copying a fund is not recommended by this tool.
@@ -49,4 +50,4 @@ S&P 500 and S&P 100 are trademarks of S&P Global. All other names (funds, compan
 
 ## Privacy
 
-The app runs on your computer. The project has no server, no accounts and no analytics, and does not collect your data. Prices and filings are cached in a local `.cache` folder. Requests go to the data providers listed above, and the SEC sees the contact line you set. Only if you turn on the Claude report does portfolio data go to Anthropic, as described above.
+The app runs on your computer. The project has no server, no accounts and no analytics, and does not collect your data. Your portfolio is saved in `data/portfolio.csv`; prices, models and filings are stored in `data` and `.cache`. Requests go to the data providers listed above, and the SEC sees the contact line you set. Only if you turn on the Claude report does portfolio data go to Anthropic, as described above.

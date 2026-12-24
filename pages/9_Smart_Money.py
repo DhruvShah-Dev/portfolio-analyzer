@@ -5,6 +5,7 @@ import streamlit as st
 
 import hedgefunds as hf
 import insiders
+import common as K
 from common import page
 
 page("Smart Money", "SEC 13F (funds, quarterly, up to 45 days late) and Form 4 (insiders, within 2 days).")
@@ -55,10 +56,9 @@ with tab_cons:
                                 AvgWeight=("Weight", "mean"), Held_by=("Fund", lambda s: ", ".join(sorted(set(s))))).reset_index()
     g = g.sort_values(["Funds", "AvgWeight"], ascending=False).reset_index(drop=True)
     st.subheader("Most widely held")
-    st.dataframe(g.head(25).style.format({"AvgWeight": "{:.2%}"}), width="stretch")
-    st.plotly_chart(px.bar(g.head(15), x="Key", y="Funds", color="AvgWeight",
-                           title="Number of selected funds holding each name (top-N overlap)"),
-                    width="stretch")
+    K.table(g.head(25).style.format({"AvgWeight": "{:.2%}"}))
+    K.chart(px.bar(g.head(15), x="Key", y="Funds", color="AvgWeight",
+                           title="Number of selected funds holding each name (top-N overlap)"))
     if len(data) > 1:
         names = list(data)
         mat = pd.DataFrame(index=names, columns=names, dtype=float)
@@ -66,8 +66,8 @@ with tab_cons:
         for a in names:
             for b in names:
                 mat.loc[a, b] = len(sets[a] & sets[b]) / max(len(sets[a] | sets[b]), 1)
-        st.plotly_chart(px.imshow(mat, text_auto=".0%", color_continuous_scale="Blues",
-                                  title="Portfolio overlap between funds (Jaccard, top-N)"), width="stretch")
+        K.chart(px.imshow(mat, text_auto=".0%", color_continuous_scale="Blues",
+                                  title="Portfolio overlap between funds (Jaccard, top-N)"))
 
 # ----------------------------------------------------------------- changes
 with tab_chg:
@@ -83,9 +83,9 @@ with tab_chg:
             c.metric(a.title(), int((ch["Action"] == a).sum()))
         act = st.multiselect("Show", ["NEW", "ADDED", "TRIMMED", "EXITED", "HELD"], default=["NEW", "ADDED", "TRIMMED", "EXITED"])
         show = ch[ch["Action"].isin(act)].head(40)
-        st.dataframe(show[["Issuer", "Action", "Shares", "Prev Shares", "Share change %", "Weight", "Weight change (pp)"]]
+        K.table(show[["Issuer", "Action", "Shares", "Prev Shares", "Share change %", "Weight", "Weight change (pp)"]]
                      .style.format({"Shares": "{:,.0f}", "Prev Shares": "{:,.0f}", "Share change %": "{:+.0%}",
-                                    "Weight": "{:.2%}", "Weight change (pp)": "{:+.2f}"}), width="stretch")
+                                    "Weight": "{:.2%}", "Weight change (pp)": "{:+.2f}"}))
 
 # ----------------------------------------------------------------- insiders
 with tab_ins:
@@ -118,6 +118,6 @@ with tab_ins:
     ia = st.session_state.get("insider")
     if ia is not None:
         money = {c: "${:,.0f}" for c in ia.columns if "($)" in c}
-        st.dataframe(ia.style.format(money), width="stretch")
+        K.table(ia.style.format(money))
         st.caption("Signal: officers/directors net buyers and a fund added. 10%-holder columns are large "
                    "investors, a different signal. A screen, not a backtested strategy.")
