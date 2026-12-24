@@ -1,9 +1,17 @@
 streamlit>=1.50
-pandas>=2.2
+pandas>=2.2,<3
 numpy>=2.0
 scipy>=1.13
 plotly>=6.0
 yfinance>=0.2.50
 requests>=2.31
 lxml>=5.0
+pyarrow>=16
+scikit-learn>=1.5
+lightgbm>=4.3
+statsmodels>=0.14.2
+arch>=7.0
+joblib>=1.4
 anthropic>=0.50
+# Only for training the deep models (scripts/train_dl.py). For an NVIDIA GPU, install the CUDA build from pytorch.org first.
+torch>=2.5

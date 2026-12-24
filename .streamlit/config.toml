@@ -1,8 +1,23 @@
 [server]
 headless = true
-
+address = "127.0.0.1"          # local only: never reachable from the network
+enableXsrfProtection = true
+enableCORS = true
+maxUploadSize = 5              # MB
+enableStaticServing = false
+runOnSave = false
 [browser]
 gatherUsageStats = false
-
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"
+showErrorDetails = "none"
+[logger]
+level = "warning"
+[theme]
+base = "dark"
+primaryColor = "#D4AF37"
+backgroundColor = "#0E0E10"
+secondaryBackgroundColor = "#17171B"
+textColor = "#F3EEDD"
+font = "sans serif"
+baseFontSize = 18

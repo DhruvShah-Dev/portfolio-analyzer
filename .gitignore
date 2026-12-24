@@ -1,6 +1,19 @@
 .cache/
 __pycache__/
 .pytest_cache/
-.env
-.streamlit/secrets.toml
 *.pyc
+.venv/
+.env
+.env.*
+.streamlit/secrets.toml
+# private or generated: holdings, prices, models, logs
+data/*
+!data/.gitkeep
+*.log
+*.pt
+*.joblib
+*.sha256
+
+# personal notes, kept on this computer only
+docs/LEARNINGS.md
+learnings/

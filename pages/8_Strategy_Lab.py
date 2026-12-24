@@ -10,7 +10,9 @@ import streamlit as st
 import backtest as bt
 import hedgefunds as hf
 import metrics as m
+import optimize as opt
 import universe as uni
+import common as K
 from common import get_portfolio, page
 from data import load_prices, load_universe_prices
 
@@ -18,7 +20,7 @@ page("Strategy Lab")
 P = get_portfolio()
 rf = P["rf"]
 
-tab_grid, tab_clone = st.tabs(["Strategy grid", "Hedge-fund clone backtest"])
+tab_grid, tab_clone, tab_opt = st.tabs(["Strategy grid", "Hedge-fund clone backtest", "Index optimizer"])
 
 # ------------------------------------------------------------------ grid
 with tab_grid:
@@ -85,18 +87,18 @@ with tab_grid:
         if not sub.empty:
             pv = sub.pivot_table(index="Method", columns="Rebalance", values=metric)
             pv = pv[[c for c in bt.REBALANCES if c in pv.columns]]
-            st.plotly_chart(px.imshow(pv, text_auto=".2f", aspect="auto",
+            K.chart(px.imshow(pv, text_auto=".2f", aspect="auto",
                                       color_continuous_scale="RdYlGn" if metric != "Volatility" else "RdYlGn_r",
-                                      title=f"{metric}: {uni_pick}"), width="stretch")
+                                      title=f"{metric}: {uni_pick}"))
         st.subheader("Leaderboard vs SPY")
         b = g["bench"]
         st.caption(f"SPY over the same window (from {g['since']:%Y-%m-%d}): CAGR {b['CAGR']:.1%}, "
                    f"Sharpe {b['Sharpe']:.2f}, max drawdown {b['Max drawdown']:.1%}.")
         board = res.sort_values("Sharpe", ascending=False).head(25).copy()
         board["Beats SPY (Sharpe)"] = board["Sharpe"] > b["Sharpe"]
-        st.dataframe(board.style.format({"Cap": "{:.0%}", "Return": "{:.1%}", "CAGR": "{:.1%}",
+        K.table(board.style.format({"Cap": "{:.0%}", "Return": "{:.1%}", "CAGR": "{:.1%}",
                                          "Volatility": "{:.1%}", "Sharpe": "{:.2f}", "Max drawdown": "{:.1%}",
-                                         "Turnover/yr": "{:.1f}", "Beta": "{:.2f}"}), width="stretch")
+                                         "Turnover/yr": "{:.1f}", "Beta": "{:.2f}"}))
         beat = (res["Sharpe"] > b["Sharpe"]).mean()
         st.info(f"{beat:.0%} of {len(res)} strategies beat SPY on Sharpe. The top rows are partly luck.")
         st.download_button("Download results (CSV)", res.to_csv(index=False), "strategy_grid.csv")
@@ -153,20 +155,88 @@ with tab_clone:
         curves = pd.DataFrame({"Copy on filing date (realistic)": m.cumulative(c["real"]),
                                "Copy at quarter end (look-ahead)": m.cumulative(c["naive"]),
                                "SPY": m.cumulative(c["spy"])})
-        st.plotly_chart(px.line(curves, title=f"{c['fund']}: growth of $1"), width="stretch")
+        K.chart(px.line(curves, title=f"{c['fund']}: growth of $1"))
         rows = {k: bt.stats_row(v, c["spy"], rf, c["turnover"] if k.startswith("Copy on") else
                         (c.get("turnover_naive", np.nan) if k.startswith("Copy at") else np.nan))
                 for k, v in [("Copy on filing date (realistic)", c["real"]),
                              ("Copy at quarter end (look-ahead)", c["naive"]), ("SPY", c["spy"])]}
-        st.dataframe(pd.DataFrame(rows).T.style.format({
+        K.table(pd.DataFrame(rows).T.style.format({
             "Return": "{:.1%}", "CAGR": "{:.1%}", "Volatility": "{:.1%}", "Sharpe": "{:.2f}",
-            "Max drawdown": "{:.1%}", "Turnover/yr": "{:.1f}", "Beta": "{:.2f}"}), width="stretch")
+            "Max drawdown": "{:.1%}", "Turnover/yr": "{:.1f}", "Beta": "{:.2f}"}))
         gap = m.cagr(c["naive"]) - m.cagr(c["real"])
         if gap >= 0:
             st.info(f"The filing lag cost {gap * 100:.1f} points of CAGR a year.")
         else:
             st.info("The lag did not hurt in this window (luck, not a rule).")
         with st.expander("Data coverage per quarter"):
-            st.dataframe(c["cov"].style.format({"Mapped % of top holdings": "{:.0%}"}), width="stretch")
+            K.table(c["cov"].style.format({"Mapped % of top holdings": "{:.0%}"}))
         st.caption("13F shows long US stocks only. Names are matched to current tickers (survivorship bias). "
                    "Short history: not proof of skill.")
+
+# -------------------------------------------------------- index optimizer
+with tab_opt:
+    st.caption("The best past mix from a whole index, and how it did on later data it had not seen.")
+    if st.toggle("Run the optimizer", key="opt_on"):
+        prices = load_prices(P["tickers"] + ["SPY"], P["start"], P["end"])
+        rets = m.daily_returns(prices)
+        tickers, weights = P["tickers"], np.asarray(P["weights"], float)
+        asset_rets, bench = rets[tickers], rets["SPY"]
+        c1, c2 = st.columns(2)
+        scope = c1.selectbox("Optimize over", ["My portfolio", "S&P 100", "S&P 500"], index=1)
+        cap = c2.slider("Max weight per stock (%)", 2, 100,
+                        100 if scope == "My portfolio" else 10) / 100
+
+        opt_rets, names = asset_rets, tickers
+        if scope != "My portfolio":
+            try:
+                with st.spinner(f"Loading {scope} prices (first run is slow)"):
+                    cons = uni.get_constituents(scope)
+                    up = load_universe_prices(cons["Ticker"].tolist(), P["start"], P["end"])
+                opt_rets, names = m.daily_returns(up), list(up.columns)
+                st.caption(f"{len(names)} of {len(cons)} {scope} stocks had enough history.")
+            except Exception as e:  # noqa: BLE001
+                st.error(f"Could not load {scope}: {e}")
+                st.stop()
+
+        if len(names) < 2:
+            st.info("Need at least two tickers.")
+        else:
+            w_min = opt.min_variance(opt_rets, cap)
+            w_sh = opt.max_sharpe(opt_rets, rf, cap)
+            cloud = opt.random_portfolios(opt_rets, rf=rf)
+            cur = pd.Series(0.0, index=names)
+            cur[[t for t in tickers if t in cur.index]] = [
+                w for t, w in zip(tickers, weights) if t in cur.index]
+            fig = px.scatter(cloud, x="Volatility", y="Return", color="Sharpe",
+                             opacity=0.5, title="Random portfolios vs. optimized")
+            for name, w, sym in [("Current", cur.values, "star"),
+                                 ("Min variance", w_min, "diamond"),
+                                 ("Max Sharpe", w_sh, "x")]:
+                r, v, _ = opt.point(opt_rets, w, rf)
+                fig.add_trace(go.Scatter(x=[v], y=[r], mode="markers", name=name,
+                                         marker=dict(size=14, symbol=sym,
+                                                     line=dict(width=1, color="black"))))
+            fig.update_layout(legend=dict(orientation="h", y=1.02, yanchor="bottom", x=1, xanchor="right"), xaxis_tickformat=".0%", yaxis_tickformat=".0%")
+            K.chart(fig)
+
+            wt = pd.DataFrame({"Current": cur.values, "Min variance": w_min,
+                               "Max Sharpe": w_sh}, index=names)
+            wt = wt[(wt > 0.001).any(axis=1)].sort_values("Max Sharpe", ascending=False)
+            K.table(wt.head(25).style.format("{:.1%}"))
+
+            # out-of-sample honesty check: fit on first 70%, judge on last 30%
+            cut = int(len(opt_rets) * 0.7)
+            if cut > 60 and len(opt_rets) - cut > 60:
+                tr, te = opt_rets.iloc[:cut], opt_rets.iloc[cut:]
+                w_tr = opt.max_sharpe(tr, rf, cap)
+                rows = {
+                    "Max Sharpe (fit on first 70%)": m.portfolio_returns(te, w_tr),
+                    "Equal weight": m.portfolio_returns(te, np.full(len(names), 1 / len(names))),
+                    "SPY": bench.reindex(te.index).dropna(),
+                }
+                oos = pd.DataFrame({k: {"Return": m.cumulative(v).iloc[-1] - 1,
+                                        "Volatility": m.ann_vol(v), "Sharpe": m.sharpe(v, rf)}
+                                    for k, v in rows.items()}).T
+                st.subheader("Out-of-sample check (last 30% of period)")
+                K.table(oos.style.format({"Return": "{:.1%}", "Volatility": "{:.1%}",
+                                               "Sharpe": "{:.2f}"}))
