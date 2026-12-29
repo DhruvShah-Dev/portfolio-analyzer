@@ -33,18 +33,20 @@ class LT:
     sma: dict
     hi252: pd.DataFrame
     atrp: pd.DataFrame
+    turnover: pd.DataFrame | None = None     # 21-day median traded value
 
 
 def build_ctx() -> LT:
     close, high, low, vol = D.load("close"), D.load("high"), D.load("low"), D.load("volume")
     cols = close.columns[close.notna().sum() > 300]
     close, high, low, vol = close[cols], high[cols].reindex_like(close[cols]), low[cols].reindex_like(close[cols]), vol[cols].reindex_like(close[cols])
-    liquid = np.log1p((close * vol).rolling(21, min_periods=10).median()) >= MIN_LOG_TURNOVER
+    turnover = (close * vol).rolling(21, min_periods=10).median()
+    liquid = np.log1p(turnover) >= MIN_LOG_TURNOVER
     liquid &= membership(close.index, close.columns)                      # only stocks already in the index that day
     spy = D.load_market()["SPY"].reindex(close.index).ffill()
     sma = {n: close.rolling(n, min_periods=int(n * 0.75)).mean() for n in (50, 100, 150, 200)}
     tr = pd.concat([(high - low), (high - close.shift()).abs(), (low - close.shift()).abs()]).groupby(level=0).max()
-    return LT(close, high, low, liquid, close.pct_change(fill_method=None), spy, sma, close.rolling(252, min_periods=200).max(), tr.rolling(14).mean() / close)
+    return LT(close, high, low, liquid, close.pct_change(fill_method=None), spy, sma, close.rolling(252, min_periods=200).max(), tr.rolling(14).mean() / close, turnover)
 
 
 # ------------------------------------------------------------------ portfolio engine
@@ -103,7 +105,12 @@ def s_momentum(ctx: LT, L: int = 231, n: int = 25) -> pd.DataFrame:
 
 
 def s_high52(ctx: LT, n: int = 25) -> pd.DataFrame:
-    return rebalance(ctx.close / ctx.hi252, ctx.liquid, n, 21)
+    """Many stocks sit exactly at their high. Unbroken ties were settled by float noise in each fresh download, so picks changed
+    from day to day. Round to 0.01% and prefer the most traded stock."""
+    score = (ctx.close / ctx.hi252).round(4)
+    if ctx.turnover is not None:
+        score = score + 5e-5 * ctx.turnover.rank(axis=1, pct=True).fillna(0)
+    return rebalance(score, ctx.liquid, n, 21)
 
 
 def s_lowvol(ctx: LT, w: int = 126, n: int = 40) -> pd.DataFrame:

@@ -12,41 +12,52 @@
 
 They share one habit: report results that survive costs, lags and out-of-sample tests, and say so when they do not. The three parts use separate data and requirements files, so run each from its own folder.
 
+> [!WARNING]
+> **Not investment advice. You can lose some or all of your money.** BUY, SELL, HOLD, targets and forecasts are formula results from past data. In our own test since 2022, following the buy and sell signals **lost 3.6% a year while SPY gained 10.8%**. By using the app you accept the [Terms of Use](TERMS.md) and [Disclaimer](DISCLAIMER.md).
+
+![Portfolio page: money put in and value now, growth against SPY, and an action for each holding](docs/images/portfolio.png)
+
+*Screenshots use the sample portfolio.*
+
 ## What you can do
+
+Every input and chart has an (i) that explains it in simple words.
 
 | Page | Answers |
 |---|---|
-| **Portfolio** | What is it worth, what did I gain, and what does the model say about each holding? |
-| **Risk** | How much could I lose? Which stocks carry the risk? What if 2020 or 2022 happened again? |
-| **Forecast** | What range should I expect over the next 1 to 3 months? |
-| **Optimize** | What mix would be steadier, and which trades get me there after costs and tax? |
-| **Screener** | How do all S&P 500 stocks rank today, with entry, stop and size? |
-| **Scorecard** | How good are the models really, year by year, against simple rules? |
-| **Track Record** | What did we predict, and what happened? |
-| **Strategy** | Do famous intraday and long-term strategies survive costs and new data? |
-| **Strategy Lab** | Which weighting method and rebalance rhythm hold up? Would copying a hedge fund's 13F have worked, given the real filing lag? |
-| **Smart Money** | What are big funds holding and changing? Are officers and directors buying the same stocks? |
-| **Factors** | What is the portfolio really betting on (value, size, momentum...)? |
+| **Portfolio** | What did I put in, what is it worth, how would the same money have done in SPY, and what does the model say about each holding? |
+| **Risk** | What does a bad day cost me? What if 2020, 2022 or April 2025 happened again? Am I too concentrated? |
+| **Forecast** | Where could my money be in 1 week to 1 year? |
+| **Optimize** | What should I sell, buy and keep to spread my money better? Can keep your winners. |
+| **Factors** | What am I really betting on (size, value, profitability...)? How would I have done in 2008? |
 | **Report** | The results in plain English (Claude if configured, built-in summary otherwise). |
+| **Screener** | How does each S&P 500 stock rank today, why, and is the company healthy? Also covers 250 companies outside the index. |
+| **Strategy** | Would $10,000 in famous strategies have beaten simply holding the market? |
+| **Simulation** | What if I had traded with my own rules ("sell 25% at +5%")? Shows every trade and a replay. |
+| **Scorecard** | What did $10,000 following our signals become? |
+| **Track Record** | What happened after every call, live and in the test years? |
+| **Smart Money** | What are big funds holding and changing? Are insiders buying the same stocks? |
+| **Strategy Lab** | Which weighting method holds up? Would copying a fund's 13F have worked, given the filing lag? |
 
-Upload a broker CSV with shares and cost, or just tickers and weights. Funds and stocks outside the S&P 500 work too, without a model signal.
+Upload an Excel or CSV file from your broker, type tickers and weights, or copy a fund's latest 13F. Funds and stocks outside the S&P 500 are counted too, usually without a signal.
 
 ## What the tests found
 
 All numbers are out of sample and after costs.
 
-| Test, 2022 to Dec 2026 | Return / year | Sharpe | Worst fall |
+| Test, 2022 to 28 Dec 2026 | Return / year | Sharpe | Worst fall |
 |---|---|---|---|
-| SPY | +10.7% | 0.38 | -25% |
-| All liquid S&P 500 stocks, equal weight | +10.6% | 0.41 | -20% |
-| Our model's top 25, monthly | +15.0% | 0.38 | -32% |
-| Momentum 12-1 | +18.8% | 0.38 | -51% |
+| SPY | +10.8% | 0.38 | -24% |
+| All liquid S&P 500 stocks, equal weight | +10.8% | 0.42 | -20% |
+| Our model's top 25, monthly | +14.9% | 0.38 | -32% |
+| Momentum 12-1 | +18.6% | 0.38 | -51% |
 | Our buy/sell timing system | -3.6% | -0.66 | -21% |
 
 - **No strategy clearly beat SPY for the risk taken.** The higher returns came with deeper falls.
 - **The buy/sell timing system lost money.** The app says so next to its signals.
+- **Following every BUY since 2025** made 0.2% per average buy after costs. The same money in SPY made 0.5%.
 - **Volatility forecasts are the useful part.** They beat "same as last month" in six of seven years.
-- **Intraday:** one of six strategies made money after costs, on only 270 trades. That can easily be luck.
+- **Intraday:** none of six strategies clearly beat trading costs.
 
 ## Run it on your computer
 
@@ -58,32 +69,37 @@ cd portfolio-analyzer
 pip install -r requirements.txt
 ```
 
-**Build the data and models once.** Run these in order:
+**Get prices and start** (a few minutes):
 
 ```bash
-python scripts/update_data.py        # S&P 500 list and prices since 2016
-python scripts/build_panel.py        # features
-python scripts/train.py              # LightGBM, about 20 minutes
-python scripts/train_dl.py --wf --final   # deep models, over an hour on an RTX 2060
-python scripts/compare_models.py     # blend weights
+python scripts/update_data.py
+python -m streamlit run app/Home.py
+```
+
+It opens at http://localhost:8501. Portfolio, Risk, Optimize (with the stocks you own), Forecast for the whole portfolio and Simulation work now.
+
+**Add signals and the other pages.** Run these once, in order:
+
+```bash
+python scripts/train.py                   # LightGBM, about 20 minutes
 python scripts/backtest.py
+python scripts/train_dl.py --wf --final   # deep models, over an hour on an RTX 2060
+python scripts/compare_models.py          # blend weights
 python scripts/backtest_timing.py
-python scripts/make_plan.py          # today's signals
-python scripts/update_intraday.py    # hourly bars
-python scripts/run_strategies.py     # Strategy page
+python scripts/make_plan.py               # today's signals, stops and targets
+python scripts/update_intraday.py         # hourly bars
+python scripts/run_strategies.py          # Strategy page
+python scripts/update_health.py           # company health
+python scripts/pick_stocks.py 250         # optional: companies outside the S&P 500, about 10 minutes
+python scripts/update_history.py          # prices before 2016, for Simulation and the 2008 crisis on Risk
+python scripts/predict_extra.py           # signals for the companies outside the index
 ```
 
-No GPU? Skip `train_dl.py` and `compare_models.py`. The app then uses LightGBM alone.
+No GPU? Skip `train_dl.py`, `compare_models.py`, `backtest_timing.py` and `make_plan.py`. The app then uses LightGBM alone, without stops and targets.
 
-**Start the app:**
+`pick_stocks.py` checks about 5,000 companies. Yahoo may then refuse company-health requests for a while; the next daily run tries again.
 
-```bash
-python -m streamlit run Home.py
-```
-
-It opens at http://localhost:8501. Upload your CSV or load the sample.
-
-**After each market close:** `python scripts/daily.py` updates prices, signals and the prediction log in about 2 minutes. Around 6:30 pm New York time works well. If Yahoo is missing a day, the script rebuilds it from hourly prices. To refresh the Strategy page, run `update_intraday.py` and `run_strategies.py`. Retrain about once a quarter by repeating the steps from `train.py` on.
+**After each market close:** `python scripts/daily.py` updates prices, signals, company health (weekly), the call log and the Strategy page. Around 6:30 pm New York time works well. If Yahoo is missing a day, the script rebuilds it from hourly prices. Retrain about once a quarter by repeating the steps from `train.py` on.
 
 **Optional: hedge-fund and insider pages.** These use SEC EDGAR, which requires a contact in each request. Set it in the same terminal before starting the app (the value is never saved to any file):
 
@@ -96,15 +112,19 @@ $env:SEC_USER_AGENT = "Your Name your-email@example.com"        # PowerShell
 
 ## Screenshots
 
-**Portfolio**, with the sample holdings.
+**Optimize.** What to sell, buy and keep, with the reason.
 
-![Portfolio page: value, profit, today's action for each holding, sectors and growth against SPY](docs/images/portfolio.png)
+![Optimize page: suggested sales and buys with price, amount and reason](docs/images/optimize.png)
 
 **Screener.** The line under the table says how following the signals did in the test.
 
-![Screener page: BUY signals with stop, target and size, and a price chart](docs/images/screener.png)
+![Screener page: BUY signals with stop, target and size, and why a stock is ranked high](docs/images/screener.png)
 
-The next four were taken before the dark design. The content is the same.
+**Simulation.** Any strategy or rule on past prices.
+
+![Simulation page: $10,000 in a momentum strategy, with a replay of buys and sells](docs/images/simulation.png)
+
+The next four were taken before the current design. The content is the same.
 
 **Strategy Lab: copy a hedge fund's 13F portfolio.** Berkshire rarely trades, so copying on the filing date (what you could really do) and at quarter end (impossible) nearly overlap.
 
@@ -126,7 +146,8 @@ The next four were taken before the dark design. The content is the same.
 
 | Data | Source |
 |---|---|
-| Prices | Yahoo Finance via `yfinance` |
+| Prices, company figures | Yahoo Finance via `yfinance` |
+| List of US-listed companies and funds | Nasdaq Trader |
 | S&P 100 / 500 members and join dates | Wikipedia |
 | Hedge fund holdings (13F), insider trades (Form 4) | SEC EDGAR |
 | Style factors | Ken French data library |
@@ -136,6 +157,9 @@ Each source has its own terms; see [DISCLAIMER.md](DISCLAIMER.md). Not affiliate
 ## Honest limits
 
 - The models use each stock only from the day it joined the S&P 500. Companies that later left are still missing, so backtests keep some **survivorship bias**. Strategy Lab uses today's members throughout.
+- Company health comes from Yahoo and never changes a signal: there is too little history to test it.
+- The 250 companies outside the index are chosen for heavy trading and clean prices, not for their outlook. The models were not trained on them. `scripts/check_extra.py` tests the LightGBM part on them for 2020 to 2026: the ranking was better than chance in 6 of 7 years, against 5 of 7 for the S&P 500. Both edges are small, and choosing companies that are popular today flatters this test.
+- Prices go back to a company's first day on Yahoo (1962 at the earliest), but only Simulation and Risk use the years before 2016. Models and backtests start in 2016. Old prices are of companies that survived, real trading then cost far more than the 0.10% assumed, and where Yahoo has no opening price the close of the day before is used.
 - 13F filings show long US stocks only and arrive up to 45 days late. Names are matched to tickers by text.
 - Tax estimates use flat rates (24% short term, 15% long term) and ignore state tax and wash sales.
 - Yahoo sometimes publishes late or loses a day for a while. Every page shows the date of its prices.
@@ -150,11 +174,11 @@ Each source has its own terms; see [DISCLAIMER.md](DISCLAIMER.md). Not affiliate
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests        # 96 tests, run scripts/update_data.py first
+python -m pytest tests        # run scripts/update_data.py first
 ```
 
 The research and trading-research folders have their own checks (`python research/validate.py` and `cd trading-research && python -m pytest`).
 
-`src/upa/` holds the data, models and tests of strategies. The root `backtest.py` is the engine for Strategy Lab. Pages in `pages/` only draw screens. Security notes: [docs/SECURITY.md](docs/SECURITY.md).
+`src/upa/` holds the data, models and strategy tests; `src/upa/lab/` holds the engine for Strategy Lab, Smart Money, Factors and Report. `app/Home.py` lists the pages in `app/views/`, which only draw screens. The (i) texts are in `app/help_text.py`. Security notes: [docs/SECURITY.md](docs/SECURITY.md). Legal notes: [docs/LEGAL_COMPLIANCE.md](docs/LEGAL_COMPLIANCE.md).
 
 MIT licensed, provided as is, without warranty.

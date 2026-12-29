@@ -20,7 +20,8 @@ def build_signals(latest: pd.DataFrame, meta: pd.DataFrame | None = None) -> pd.
     d = latest.copy()
     d["liquid"] = d["log_turnover"] >= MIN_LOG_TURNOVER
     r21, r63 = d["score_21"].rank(pct=True), d["score_63"].rank(pct=True)
-    d["rank_score"] = 0.5 * r21 + 0.5 * r63
+    if "rank_score" not in d:                        # already set for stocks ranked together with a bigger group
+        d["rank_score"] = 0.5 * r21 + 0.5 * r63
     d["exp_ret_21"] = d["q50_21"]
     d["exp_ret_63"] = d["q50_63"]
     d["p_up_63"] = np.clip(0.5 + (d["q50_63"] / (d["q90_63"] - d["q10_63"]).replace(0, np.nan)) * 1.28, 0.05, 0.95)

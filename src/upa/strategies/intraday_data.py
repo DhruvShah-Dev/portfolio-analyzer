@@ -6,6 +6,7 @@ import pandas as pd
 import yfinance as yf
 
 from .. import config as C
+from ..data import closed
 
 F1H = C.RAW / "intraday_1h.parquet"
 F15 = C.RAW / "intraday_15m.parquet"
@@ -50,6 +51,7 @@ def update(n: int = UNIVERSE_N) -> dict:
     tk = liquid_universe(n)
     a = download("1h", "730d", tk)
     b = download("15m", "60d", tk)
+    a, b = a[closed(a["dt"])], b[closed(b["dt"])]                # never half a day
     a.to_parquet(F1H)
     b.to_parquet(F15)
     return {"tickers": len(tk), "rows_1h": len(a), "rows_15m": len(b), "from_1h": str(a["dt"].min()), "to": str(a["dt"].max())}

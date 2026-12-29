@@ -127,3 +127,42 @@ def test_ml_features_use_only_the_first_two_hours():
     # features of earlier days are unaffected by later days
     early = base.index.get_level_values("date") < base.index.levels[1][d0]
     pd.testing.assert_frame_equal(base.loc[early, cols], alt.loc[early, cols], check_exact=False, rtol=1e-9)
+
+
+def test_growth_final_and_worst_fall():
+    from upa.strategies import summary as SM
+    r = pd.Series([9.0, 0.5, -0.5, 0.2], index=pd.to_datetime(["2021-12-31", "2022-01-03", "2022-01-04", "2022-01-05"]))
+    g = SM.growth(r, "2022-01-01")                       # the +900% day before the start must not count
+    assert g["final"] == pytest.approx(9_000)
+    assert g["fall"] == pytest.approx(-0.5) and g["peak"] == pytest.approx(15_000) and g["trough"] == pytest.approx(7_500)
+    assert SM.growth(pd.Series([-0.1], index=pd.to_datetime(["2022-01-03"])), "2022-01-01")["fall"] == pytest.approx(-0.1)   # a loss from day one is a fall
+
+
+@pytest.mark.parametrize("key,final,recent,want", [
+    ("momentum", 9_000, 20_000, "Lost money"), ("momentum", 30_000, 13_000, "Beat the market"), ("momentum", 30_000, 11_000, "Faded since 2025"),
+    ("momentum", 15_000, 13_000, "Behind the market"), ("alpha_top25", 90_000, 90_000, "Not a fair test")])
+def test_verdict(key, final, recent, want):
+    from upa.strategies import summary as SM
+    assert SM.verdict(key, final, recent, base_final=20_000, base_recent=12_000) == want
+
+
+def test_intraday_verdict_needs_evidence():
+    from upa.strategies import summary as SM
+    span = ("2025-12-09", "2026-12-24")
+    assert SM.intraday_verdict(-0.001, -1, *span) == "Lost money"
+    assert SM.intraday_verdict(0.0006, 0.5, *span) == "Could be luck"
+    assert SM.intraday_verdict(0.002, 2.5, *span) == "Made money"
+
+
+def test_high52_ties_do_not_depend_on_float_noise():
+    from types import SimpleNamespace
+    from upa.strategies import longterm as LT
+    rng = np.random.default_rng(1)
+    ix, cols = pd.bdate_range("2020-01-01", periods=400), [f"S{i}" for i in range(30)]
+    close = pd.DataFrame(np.cumprod(1 + np.full((400, 30), .001), axis=0) * 100, index=ix, columns=cols)       # every stock at its high: all tied
+    vol = pd.DataFrame(np.tile(rng.permutation(30) + 1.0, (400, 1)), index=ix, columns=cols)
+    def picks(c):
+        return LT.s_high52(SimpleNamespace(close=c, hi252=c.rolling(252, min_periods=200).max() * (1 + rng.normal(0, 1e-8, c.shape)), liquid=c > 0, turnover=vol), n=5)
+    a, b = picks(close), picks(close * (1 + rng.normal(0, 1e-8, close.shape)))
+    pd.testing.assert_frame_equal(a, b)
+    assert set(a.columns[a.iloc[-1] > 0]) == set(vol.iloc[-1].nlargest(5).index)

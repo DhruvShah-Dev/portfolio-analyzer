@@ -236,21 +236,69 @@ def train_final(d: DS.Data, names=("gru", "tft"), seeds=(0, 1, 2), out_dir=None,
     return row
 
 
-def predict_latest(d: DS.Data, model_dir, names=("gru", "tft")) -> pd.DataFrame:
-    """Predict the newest day with the saved final models (no training)."""
+def _newest(d: DS.Data) -> tuple[np.ndarray, np.ndarray]:
     last = len(d.dates) - 1
     i = np.where(d.ok.cpu().numpy()[last])[0]
-    t = np.full(len(i), last)
-    row = pd.DataFrame(index=pd.Index(d.tickers[i], name="ticker"))
+    return np.full(len(i), last), i
+
+
+def load_models(d: DS.Data, model_dir, names=("gru", "tft")) -> dict:
+    out = {}
     for name in names:
         files = sorted(Path(model_dir).glob(f"dl_{name}_s*.pt"))
         if not files:
             raise FileNotFoundError(f"no saved {name} models in {model_dir}")
-        preds = []
+        out[name] = []
         for f in files:
             m = nets.make(name, len(d.feats)).to(d.device)
             m.load_state_dict(torch.load(f, map_location=d.device, weights_only=True))
-            preds.append(predict_idx(m, d, t, i))
+            out[name].append(m)
+    return out
+
+
+# Features that rank stocks the same way on one day (ret_63, rel_strength_63 and cs_ret_63 are one number to the models) must share a group.
+GROUPS = {
+    "gains": ["ret_1", "ret_5", "ret_21", "ret_63", "ret_126", "mom_12_1", "rel_strength_21", "rel_strength_63", "cs_ret_21", "cs_ret_63", "cs_mom_12_1"],
+    "trend": ["sma50_gap", "sma200_gap", "dist_52w_high", "dist_52w_low", "cs_dist_52w_high", "kalman_slope", "kalman_gap", "fracdiff_04", "rsi_14", "cs_rsi_14", "macd_hist", "bb_pctb"],
+    "peers": ["sec_rel_21", "sec_rel_63", "sec_cs_ret_63", "resmom_63", "resmom_126"],
+    "swings": ["vol_21", "vol_63", "vol_ratio", "down_vol_63", "skew_63", "cs_vol_63", "atr_pct", "gk_vol_21", "park_vol_21", "yz_vol_21"],
+    "trading": ["log_turnover", "vol_surge", "amihud"],
+    "overnight": ["gap_1", "gap_abs_21", "overnight_ret_21", "intraday_ret_21"],
+    "other": ["beta_126", "hurst_vr"],
+}
+
+
+def explain(d: DS.Data, models: dict) -> pd.DataFrame:
+    """What each group of facts does to a stock's rank today: its rank (0 to 1) minus the rank it would get if that group were average.
+    Measured on the models themselves, one group at a time, so the effects do not add up to the rank."""
+    t, i = _newest(d)
+    ks = [HS.index(21), HS.index(63)]                                          # the two horizons behind the signal
+    score = lambda: {n: np.mean([predict_idx(m, d, t, i)["rank"][:, ks] for m in ms], axis=0) for n, ms in models.items()}
+    base = score()
+    order = {n: np.sort(v, axis=0) for n, v in base.items()}
+
+    def rank(s):                                                               # where each score would stand among today's real scores
+        return np.mean([np.searchsorted(order[n][:, k], v[:, k], side="right") / len(v) for n, v in s.items() for k in range(len(ks))], axis=0)
+    r0, out = rank(base), pd.DataFrame(index=pd.Index(d.tickers[i], name="ticker"))
+    lo = max(len(d.dates) - DS.WINDOW, 0)
+    for g, feats in GROUPS.items():
+        j = [d.feats.index(f) for f in feats if f in d.feats]
+        keep = d.X[lo:, :, j].clone()
+        d.X[lo:, :, j] = 0                                                     # 0 is the average stock after normalising
+        out[g] = r0 - rank(score())
+        d.X[lo:, :, j] = keep
+    return out
+
+
+FACTS = ["ret_63", "sma200_gap", "sec_rel_63", "resmom_63", "vol_63", "vol_surge", "log_turnover", "overnight_ret_21", "beta_126"]
+
+
+def predict_latest(d: DS.Data, model_dir, names=("gru", "tft")) -> pd.DataFrame:
+    """Predict the newest day with the saved final models (no training)."""
+    t, i = _newest(d)
+    row = pd.DataFrame(index=pd.Index(d.tickers[i], name="ticker"))
+    for name, models in load_models(d, model_dir, names).items():
+        preds = [predict_idx(m, d, t, i) for m in models]
         avg = {k: np.mean([p[k] for p in preds], axis=0) for k in preds[0]}
         for k, h in enumerate(HS):
             row[f"{name}_score_{h}"] = avg["rank"][:, k]

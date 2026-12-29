@@ -232,11 +232,14 @@ def stack(d: dict[str, pd.DataFrame], dtype="float32") -> pd.DataFrame:
 
 
 def build_panel(step: int = 1) -> tuple[pd.DataFrame, list[str]]:
-    close, high, low, vol = D.load("close"), D.load("high"), D.load("low"), D.load("volume")
+    return panel_from(*(D.load(f) for f in ("close", "high", "low", "volume", "open")))
+
+
+def panel_from(close, high, low, vol, opn) -> tuple[pd.DataFrame, list[str]]:
     cols = close.columns[close.notna().sum() > 300]
     close, high, low, vol = close[cols], high[cols].reindex_like(close[cols]), low[cols].reindex_like(close[cols]), vol[cols].reindex_like(close[cols])
     market = D.load_market()
-    opn = D.load("open")[cols].reindex_like(close)
+    opn = opn[cols].reindex_like(close)
     from .universe import load_universe, membership
     u = load_universe().set_index("ticker")["sector"].to_dict()
     member = membership(close.index, close.columns)

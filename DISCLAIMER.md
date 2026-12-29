@@ -39,7 +39,8 @@ The project does not own this data. You are responsible for using it within each
 
 | Data | Source | Note |
 |---|---|---|
-| Prices | Yahoo Finance via the `yfinance` library | `yfinance` is not affiliated with or endorsed by Yahoo. Yahoo's data is intended for personal use. Check Yahoo's terms before any other use. |
+| Prices, company figures | Yahoo Finance via the `yfinance` library | `yfinance` is not affiliated with or endorsed by Yahoo. Yahoo's data is intended for personal use. Check Yahoo's terms before any other use. |
+| List of US-listed companies and funds | Nasdaq Trader symbol files | Public files. |
 | Fund holdings (13F), insider trades (Form 4) | SEC EDGAR | Public filings. The SEC requires every user to identify themselves in `SEC_USER_AGENT` and to follow its [fair access policy](https://www.sec.gov/os/webmaster-faq#developers). Use your own contact details, never someone else's. |
 | Style factors | Kenneth R. French Data Library | Free for research use. Cite the source if you publish results. |
 | S&P 100 / 500 member lists | Wikipedia | Text is available under CC BY-SA 4.0. |

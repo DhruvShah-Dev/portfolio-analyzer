@@ -1,4 +1,4 @@
-streamlit>=1.50
+streamlit>=1.64
 pandas>=2.2,<3
 numpy>=2.0
 scipy>=1.13
@@ -7,6 +7,7 @@ yfinance>=0.2.50
 requests>=2.31
 lxml>=5.0
 pyarrow>=16
+openpyxl>=3.1
 scikit-learn>=1.5
 lightgbm>=4.3
 statsmodels>=0.14.2

@@ -180,6 +180,8 @@ def simulate(sig: pd.DataFrame, wide: dict[str, pd.DataFrame], thr: float, regim
     on 2022-24 data hard targets cut the Sharpe from ~0.95 to ~0.06), 21-day time stop,
     hysteresis exit (rank < top 30%), correlation-aware selection, regime-scaled gross. Cash earns the risk-free rate.
     `sig` needs: rank_score, p_up, p_dn, sma200_gap, liquid, atr_pct, vol_21, style, close (index: date, ticker)."""
+    if len(sig) and sig["rank_score"].min() >= KEEP_RANK:
+        raise ValueError("sig must hold every ranked stock, not only the top ones, or holdings can never be sold on a falling rank")
     o, h, l, c = wide["open"], wide["high"], wide["low"], wide["close"]
     days = c.index
     sigd = ewma_daily_vol(c)

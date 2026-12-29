@@ -162,3 +162,37 @@ def test_stats_helpers():
     assert stat < 0 and p < 0.01                                          # A has clearly lower loss
     m, t = E.newey_west_t(pd.Series(0.05 + 0.1 * rng.standard_normal(400)), 3)
     assert t > 3
+
+
+def test_timing_simulator_sells_when_the_rank_falls():
+    from upa import timing as T
+    days = pd.bdate_range("2022-01-03", periods=12)
+    px = pd.DataFrame({"A": 100.0, "B": 100.0}, index=days)
+    wide = {"open": px, "high": px * 1.001, "low": px * 0.999, "close": px * (1 + 0.001 * np.arange(12)[:, None] % 0.002)}
+    def rows(d, ra, rb):
+        return pd.DataFrame({"rank_score": [ra, rb], "p_up": [0.9, np.nan], "p_dn": [0.05, np.nan], "sma200_gap": 0.1, "liquid": True, "atr_pct": 0.02,
+                             "vol_21": 0.3, "style": "Trend", "close": 100.0}, index=pd.MultiIndex.from_product([[d], ["A", "B"]], names=["date", "ticker"]))
+    sig = pd.concat([rows(days[1], 0.95, 0.10), rows(days[6], 0.40, 0.90)])
+    t = T.simulate(sig, wide, 0.0, pd.Series(1.0, index=days), start="2022-01-01")["trades"]
+    assert t["why"].tolist() == ["signal"] and t["exit"].iloc[0] == days[7]
+    with pytest.raises(ValueError):                                    # the old mistake: only top-ranked rows handed in
+        T.simulate(sig[sig["rank_score"] >= 0.7], wide, 0.0, pd.Series(1.0, index=days), start="2022-01-01")
+
+
+def test_tuning_outcomes_end_before_the_holdout():
+    from upa import config as C, data as D
+    if not (C.RAW / "close.parquet").exists():
+        pytest.skip("no price data")
+    days = D.load("close").index
+    last = days[days <= E.TUNE_END][-1]
+    assert days[days.get_loc(last) + 63] < E.HOLDOUT_START
+
+
+def test_saved_backtest_predictions_reach_the_newest_date():
+    from upa import config as C
+    for f in ("oos_preds.parquet", "oos_blend.parquet"):
+        if not (C.MODELS / f).exists():
+            pytest.skip("no trained models")
+        d = pd.read_parquet(C.MODELS / f)
+        last = d.xs(d.index.get_level_values("date").max(), level="date")
+        assert last.notna().all().all(), f

@@ -2,8 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import backtest as bt
-import metrics as m
+from upa.lab import backtest as bt
+from upa.lab import metrics as m
 
 
 def make_prices(n=800, k=6, seed=1):

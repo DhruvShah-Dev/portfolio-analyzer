@@ -1,13 +1,15 @@
-"""LightGBM: walk-forward evaluation, then final models and today's predictions. Run build_panel.py first."""
+"""LightGBM: walk-forward evaluation, then final models and today's predictions. Builds the features itself."""
 import json, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from upa import config as C, models as M
+from upa import config as C, features as F, models as M
 
 if __name__ == "__main__":
     t = time.time()
     C.MODELS.mkdir(parents=True, exist_ok=True)
-    panel, feats = M.load_panel()
+    panel, feats = F.build_panel()
+    panel.to_parquet(C.RAW / "panel.parquet"); json.dump(feats, open(C.RAW / "features.json", "w"))
+    print("panel", panel.shape, round(time.time() - t), "s", flush=True)
     metrics, oos = M.walk_forward(panel, feats)
     oos.to_parquet(C.MODELS / "oos_preds.parquet")
     models = M.train_final(panel, feats)

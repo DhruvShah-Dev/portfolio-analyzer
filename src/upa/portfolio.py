@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import re
+import zipfile
 from datetime import date
 
 import numpy as np
@@ -30,6 +31,8 @@ TXN_COLS = ["date", "symbol", "side", "qty", "price", "basis"]
 MAX_UPLOAD_BYTES = 5_000_000
 MAX_ROWS = 50_000
 MAX_QTY, MAX_PRICE = 1e9, 1e7
+MAX_UNZIPPED_BYTES = 100_000_000
+HEADER_SCAN_ROWS, MAX_COLS = 50, 100
 SYMBOL_OK = re.compile(r"^[A-Z0-9][A-Z0-9 &.,'/\-]{0,59}$")     # tickers and company names; nothing that can carry markup or a formula
 TICKER_OK = re.compile(r"^[A-Z][A-Z0-9-]{0,9}$")
 FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
@@ -39,7 +42,7 @@ def csv_safe(df: pd.DataFrame) -> pd.DataFrame:
     """Neutralise spreadsheet formula injection in text cells before a CSV is exported (Excel runs cells that start with = + - @)."""
     out = df.copy()
     for c in out.columns:
-        if out[c].dtype == object:
+        if not (pd.api.types.is_numeric_dtype(out[c]) or pd.api.types.is_datetime64_any_dtype(out[c])):       # text is `object` in pandas 2, `str` in pandas 3
             out[c] = out[c].map(lambda v: "'" + v if isinstance(v, str) and v.startswith(FORMULA_START) else v)
     return out
 
@@ -64,9 +67,11 @@ def _num(s: pd.Series) -> pd.Series:
     return pd.to_numeric(s.astype(str).str.replace(r"[$,%\s]", "", regex=True), errors="coerce")
 
 
-def _read_csv(raw: bytes | str) -> pd.DataFrame:
+def _read_file(raw: bytes | str) -> pd.DataFrame:
     if len(raw) > MAX_UPLOAD_BYTES:
         raise ValueError("File is too large (limit 5 MB). Export only your holdings or trades.")
+    if isinstance(raw, bytes) and raw.startswith(b"PK\x03\x04"):               # .xlsx is a zip archive
+        return _read_excel(raw)
     text = raw.decode("utf-8-sig", errors="replace") if isinstance(raw, bytes) else raw
     lines = text.splitlines()
     head = 0                                                                   # Schwab and others put an account line above the header
@@ -80,16 +85,39 @@ def _read_csv(raw: bytes | str) -> pd.DataFrame:
         raise ValueError("Could not read this file as a CSV.") from None
 
 
+def _read_excel(raw: bytes) -> pd.DataFrame:
+    """First sheet that has a holdings table. Brokers put title and summary rows above it,
+    and some repeat the same holdings on a second sheet, so sheets are never added together."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            size = sum(i.file_size for i in z.infolist())
+        if size > MAX_UNZIPPED_BYTES:
+            raise ValueError("too large")
+        sheets = pd.read_excel(io.BytesIO(raw), sheet_name=None, header=None, dtype=str, engine="openpyxl", nrows=MAX_ROWS + HEADER_SCAN_ROWS)
+    except Exception:
+        raise ValueError("Could not read this Excel file. Save it as .xlsx or CSV and try again.") from None
+    for df in sheets.values():
+        df = df.iloc[:, :MAX_COLS]
+        for i in range(min(HEADER_SCAN_ROWS, len(df))):
+            cols = [_norm(c) for c in df.iloc[i]]
+            has = lambda k: any(n in cols for n in ALIASES[k])
+            if has("symbol") and (has("qty") or has("weight") or has("value")):
+                out = df.iloc[i + 1:].reset_index(drop=True)
+                out.columns = cols
+                return out.loc[:, ~out.columns.duplicated()]
+    raise ValueError("No holdings table found in this Excel file. Need a symbol column plus shares, value or weight.")
+
+
 def _market_prices(tickers: list[str]) -> pd.Series:
     from .data import live_quotes
-    return live_quotes(tickers)["last"]
+    return live_quotes(tickers)
 
 
 def parse_upload(raw: pd.DataFrame | bytes | str, default_date: date | None = None, quote=_market_prices) -> pd.DataFrame:
     """Accepts a holdings export, a trade history, or a plain ticker + weight list.
     Returns transactions: date, symbol, side (+1/-1), qty, price, basis, ticker. `basis` is "cost" when the file says what was
     paid, "market" when it does not (then profit is counted from today). Symbols that could not be used are in .attrs["skipped"]."""
-    df = (_read_csv(raw) if isinstance(raw, (bytes, str)) else raw).copy()
+    df = (_read_file(raw) if isinstance(raw, (bytes, str)) else raw).copy()
     if len(df) > MAX_ROWS:
         raise ValueError(f"Too many rows (limit {MAX_ROWS:,}).")
     df.columns = [_norm(c) for c in df.columns]
@@ -140,6 +168,10 @@ def parse_upload(raw: pd.DataFrame | bytes | str, default_date: date | None = No
     res = out[TXN_COLS + ["ticker"]].reset_index(drop=True)
     res.attrs["skipped"] = sorted(str(a)[:20] for a in asked if a not in used)
     return res
+
+
+def unknown_symbols(txns: pd.DataFrame, close: pd.DataFrame) -> list[str]:
+    return sorted(set(txns["ticker"]) - set(close.columns))
 
 
 def positions(txns: pd.DataFrame) -> pd.DataFrame:
@@ -224,6 +256,21 @@ def portfolio_returns(txns: pd.DataFrame, close: pd.DataFrame) -> pd.Series:
     pnl = (q.shift(1) * px.diff()).sum(axis=1)
     r = (pnl / val.shift(1)).replace([np.inf, -np.inf], np.nan).dropna()
     return r
+
+
+def value_history(txns: pd.DataFrame, close: pd.DataFrame, bench: pd.Series) -> pd.DataFrame:
+    """Per trading day: value of the holdings, net money put in, and what the same cash flows in the benchmark would be worth.
+    Empty unless every row has a date, because undated buys would distort all three."""
+    t = txns.dropna(subset=["date"])
+    if t.empty or len(t) < len(txns):
+        return pd.DataFrame(columns=["value", "put_in", "bench"])
+    q = daily_values(t, close)
+    b = bench.reindex(q.index).ffill().bfill()
+    pos = q.index.searchsorted(pd.DatetimeIndex(t["date"]))                    # weekend trades count from the next trading day
+    ok = pos < len(q.index)
+    flow = pd.Series((t["side"] * t["qty"] * t["price"]).values[ok], index=q.index[pos[ok]]).groupby(level=0).sum().reindex(q.index).fillna(0)
+    px = close[q.columns].reindex(q.index).ffill()
+    return pd.DataFrame({"value": (q * px).sum(axis=1), "put_in": flow.cumsum(), "bench": (flow / b).cumsum() * b})
 
 
 def current_weights_returns(weights: pd.Series, close: pd.DataFrame, lookback: int = 756) -> pd.Series:

@@ -103,6 +103,12 @@ def historical_replay(weights: pd.Series, close: pd.DataFrame, start: str, end: 
     return float(((c.iloc[-1] / c.iloc[0] - 1)[w.index] * w).sum())
 
 
+def model_view(sig: pd.DataFrame, returns: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """(yearly drift, yearly volatility) per stock for simulate(): the model's 3-month median, halved to stay careful."""
+    vol = sig["vol_pred_21"].fillna(sig["vol_63"]).fillna(returns.tail(756).std() * np.sqrt(TD))
+    return (sig["q50_63"] * TD / 63 * 0.5).fillna(0.08), vol
+
+
 def model_mu(sig: pd.DataFrame, shrink: float = 0.5) -> pd.Series:
     """Annual expected return from the model's 63d median: median -> mean (+sigma^2/2), shrunk toward zero."""
     vol = sig["vol_pred_21"].fillna(sig["vol_63"])

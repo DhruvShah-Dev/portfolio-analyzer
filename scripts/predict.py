@@ -20,4 +20,6 @@ if __name__ == "__main__":
         days = panel.index.get_level_values("date").unique().sort_values()[-700:]          # enough history for every rolling input
         d = DS.build(panel[panel.index.get_level_values("date") >= days[0]], feats, TR.DEV)
         TR.predict_latest(d, C.MODELS / "dl").to_parquet(C.MODELS / "latest_dl.parquet")
+        why = TR.explain(d, TR.load_models(d, C.MODELS / "dl"))
+        why.join(panel.xs(days[-1], level="date")[TR.FACTS]).assign(asof=days[-1]).to_parquet(C.MODELS / "why.parquet")
     print("predictions as of", m["asof"], len(latest), "stocks")

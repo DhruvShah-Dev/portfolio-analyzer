@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
 from . import config as C
+from . import extra as X
 from .universe import load_universe
 
 FIELDS = ["Open", "High", "Low", "Close", "Volume"]
@@ -42,6 +44,45 @@ def drop_unfinished_day(d: pd.DataFrame, now: pd.Timestamp | None = None) -> pd.
     if now.hour * 60 + now.minute < 16 * 60 + 15:
         return d[d.index.normalize() < now.tz_localize(None).normalize()]
     return d
+
+
+def closed(days, now: pd.Timestamp | None = None) -> np.ndarray:
+    """True for each day whose trading is over (16:15 New York time, as above)."""
+    now = now or pd.Timestamp.now(tz="America/New_York").tz_localize(None)
+    done = now.hour * 60 + now.minute >= 16 * 60 + 15
+    return np.asarray(pd.DatetimeIndex(days).normalize() <= now.normalize() - pd.Timedelta(days=0 if done else 1))
+
+
+def complete_days(close: pd.DataFrame, min_share: float = 0.8) -> pd.DatetimeIndex:
+    """Trading days to keep. Yahoo often adds the newest day hours before its closing prices arrive; such a half-empty last day is
+    left out, because carrying old prices into it would look like a day on which nothing moved."""
+    n = close.notna().sum(axis=1)
+    n = n[n > 0]
+    while len(n) > 1 and n.iloc[-1] < min_share * n.iloc[-2]:
+        n = n.iloc[:-1]
+    return n.index
+
+
+def fill_late(raw: dict[str, pd.DataFrame], batch: int = 40) -> int:
+    """Fill recent gaps in the daily prices from hourly ones, in place. Returns how many stocks were filled."""
+    recent = raw["Close"].tail(5)
+    late = [t for t in recent if recent[t].isna().any() and recent[t].notna().any()]
+    done = 0
+    for i in range(0, len(late), batch):
+        try:
+            hours = yf.download(late[i:i + batch], period="5d", interval="1h", auto_adjust=True, progress=False, group_by="ticker", threads=True)
+        except Exception:
+            continue
+        for t in late[i:i + batch]:
+            if hours is None or hours.empty or t not in hours.columns.get_level_values(0):
+                continue
+            h = pd.DataFrame({f.lower(): raw[f][t] for f in FIELDS}).dropna(subset=["close"])
+            new = X.from_hours(h, hours[t])
+            new = new[~new.index.isin(h.index) & new.index.isin(recent.index)]
+            for f in FIELDS:
+                raw[f].loc[new.index, t] = new[f.lower()]
+            done += len(new) > 0
+    return done
 
 
 def _hourly_days(tickers: list[str], days: list[pd.Timestamp]) -> dict[str, pd.DataFrame]:
@@ -125,7 +166,12 @@ def update_prices(batch: int = 40, start: str = C.START_DATE, universe_limit: in
         raw[f] = drop_unfinished_day(wide).sort_index()
     sessions = recent_sessions()
     raw = repair_days(raw, sessions)
+    n = fill_late(raw)
+    if n:
+        print(f"{n} late daily prices filled from hourly prices")
+    keep = complete_days(raw["Close"])
     for f, wide in raw.items():
+        wide = wide[wide.index.isin(keep)]
         if f == "Close":
             wide = clean_prices(wide)
         wide.to_parquet(C.RAW / f"{f.lower()}.parquet")
@@ -156,44 +202,41 @@ def last_data_date() -> pd.Timestamp:
     return load("close").index.max()
 
 
-EXTRA_FILE = C.RAW / "extra_close.parquet"
-
-
-def extra_close(tickers: list[str]) -> pd.DataFrame:
-    """Price history for holdings outside the S&P 500 (ETFs, small caps, ADRs), downloaded once and kept on disk.
-    Refreshed when it is older than the main price file. Tickers Yahoo does not know are left out."""
-    base = load("close").index
-    have = pd.read_parquet(EXTRA_FILE) if EXTRA_FILE.exists() else pd.DataFrame()
-    fresh = [t for t in tickers if t in have and have[t].last_valid_index() is not None and have[t].last_valid_index() >= base[-1]]
-    need = [t for t in tickers if t not in fresh]
-    if need:
-        d = _download(need, C.START_DATE, retries=1)
-        if len(d):
-            c = d["Close"]
-            c = c.to_frame(need[0]) if isinstance(c, pd.Series) else c
-            c.index = pd.to_datetime(c.index).tz_localize(None)
-            c = clean_prices(c.dropna(axis=1, how="all")).reindex(base).ffill(limit=5)
-            have = c.combine_first(have.drop(columns=[t for t in c.columns if t in have], errors="ignore")) if len(have) else c
-            have.to_parquet(EXTRA_FILE)
-    return have.reindex(index=base, columns=[t for t in tickers if t in have.columns])
-
-
-def live_quotes(tickers: list[str], cached: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Latest and previous close per ticker (delayed). Both come from the same download, so "today" is one day's move
-    even when the stored prices are old. Falls back to stored prices."""
-    c = (load("close") if cached is None else cached).reindex(columns=tickers).ffill().iloc[-2:]
-    old = pd.DataFrame({"last": c.iloc[-1], "prev": c.iloc[-2]})
+def _quote(ticker: str) -> tuple | None:
+    """(price, its day, the close before that day, the day of that close). Yahoo's quote has the latest close hours before its daily history does."""
     try:
-        d = yf.download(tickers, period="5d", auto_adjust=True, progress=False)["Close"]
-        if isinstance(d, pd.Series):
-            d = d.to_frame(tickers[0])
-        d = d.dropna(how="all").ffill()
-        d.index = pd.to_datetime(d.index).tz_localize(None)
-        last, prev = d.iloc[-1], d.iloc[-2]
-        kept = (load("close") if cached is None else cached).reindex(columns=tickers)
-        kept = kept[kept.index < d.index[-1]]
-        if len(kept) and kept.index[-1] > d.index[-2]:           # Yahoo lost a day that the stored prices have
-            prev = kept.iloc[-1].combine_first(prev)
-        return pd.DataFrame({"last": last, "prev": prev}).reindex(tickers).combine_first(old)
+        y = yf.Ticker(ticker)
+        h = y.history(period="10d", auto_adjust=True)["Close"].dropna()
+        m = y.history_metadata
+        when = m["regularMarketTime"]
+        when = pd.Timestamp(when, unit="s", tz="UTC") if isinstance(when, (int, float)) else pd.Timestamp(when)
+        day = when.tz_convert("America/New_York").tz_localize(None).normalize()
+        price = float(m["regularMarketPrice"])
+        if not price > 0 or (pd.Timestamp.now() - day).days > X.FRESH_DAYS:
+            return None
+        h.index = h.index.tz_localize(None).normalize()
+        before = h[h.index < day]
+        return (price, day, float(before.iloc[-1]), before.index[-1]) if len(before) else (price, day, np.nan, pd.NaT)
     except Exception:
-        return old
+        return None
+
+
+def live_table(tickers: list[str]) -> pd.DataFrame:
+    """Latest price per ticker (delayed), its day and the previous close. Falls back to the saved prices."""
+    cached = X.add_to(load("close")).reindex(columns=tickers)
+    last = cached.ffill().tail(2)
+    out = pd.DataFrame({"price": last.iloc[-1], "day": cached.index[-1], "prev": last.iloc[0]}, index=tickers)
+    with ThreadPoolExecutor(8) as pool:
+        for t, q in zip(tickers, pool.map(_quote, tickers)):
+            if not q or not q[1] >= cached.index[-1]:
+                continue
+            price, day, prev, prev_day = q
+            kept = cached.loc[cached.index < day, t].dropna()
+            if len(kept) and (pd.isna(prev_day) or kept.index[-1] > prev_day):          # Yahoo lost a day that the saved prices have
+                prev = kept.iloc[-1]
+            out.loc[t, ["price", "day", "prev"]] = price, day, prev
+    return out.astype({"price": float, "prev": float})
+
+
+def live_quotes(tickers: list[str]) -> pd.Series:
+    return live_table(tickers)["price"]
