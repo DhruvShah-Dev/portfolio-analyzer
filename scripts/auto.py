@@ -1,6 +1,6 @@
 """Runs the daily update by itself; Windows Task Scheduler starts it (see schedule.ps1).
   python scripts/auto.py main    after the close: waits until Yahoo has the day, then runs daily.py
-  python scripts/auto.py check   before the next opening: runs daily.py again only if prices were missing, incomplete or changed
+  python scripts/auto.py check   before the next opening: runs daily.py again only if prices were missing, incomplete or changed; never waits for Yahoo
 Everything is written to data/auto.log. A Windows notification appears only when something needs attention."""
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -117,7 +117,7 @@ def main(mode: str) -> int:
             say(f"last trading day {day.date()}, saved up to {saved_day.date()}, Yahoo has {ready:.1%} of stocks: {why or 'nothing to do'}")
             if not why:
                 return 0
-            if ready >= READY or last_try or why != "new day":
+            if ready >= READY or last_try or mode == "check" or why != "new day":
                 if run_daily() and D.last_data_date() >= day:
                     STATE.write_text(json.dumps({"day": str(day.date()), "share": ready, "ran": f"{pd.Timestamp.now():%Y-%m-%d %H:%M}", "mode": mode}), encoding="utf-8")
                     say("updated" + ("" if ready >= READY else ", partly from hourly prices"))

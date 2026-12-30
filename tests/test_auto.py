@@ -124,6 +124,11 @@ def test_a_late_yahoo_gives_a_first_version_and_the_check_completes_it(runner):
     assert A.main("check") == 0 and runner["ran"] == 2
 
 
+def test_the_check_does_not_wait_past_the_opening(runner):
+    runner["have"] = [.6]
+    assert A.main("check") == 0 and runner["ran"] == 1 and runner["slept"] == 0
+
+
 def test_a_failing_update_is_reported(runner):
     runner["works"] = False
     assert A.main("main") == 1 and runner["ran"] == A.TRIES and len(runner["told"]) == 1
@@ -155,7 +160,7 @@ def test_timing_check_skips_an_open_market_and_counts_the_day(monkeypatch):
     Y = _script("yahoo_timing")
     close = pd.Timestamp("2026-12-28 21:00", tz="UTC")
     h = pd.Series([1.0, 2.0], index=pd.DatetimeIndex(["2026-12-24", "2026-12-28"]).tz_localize("America/New_York"))
-    monkeypatch.setattr(Y, "look", lambda t: (h if t != "KO" else h.iloc[:1], close, 2.0))
+    monkeypatch.setattr(Y, "look", lambda t: (h if t != "TSLA" else h.iloc[:1], close, 2.0))
     assert Y.check("US", close + pd.Timedelta(minutes=10)) is None and Y.check("US", close + pd.Timedelta(hours=40)) is None
     r = Y.check("US", close + pd.Timedelta(hours=2))
-    assert (r["day"], r["asked"], r["have"], r["final"], r["hours_after_close"]) == ("2026-12-28", 20, 19, 19, 2.0)
+    assert (r["day"], r["asked"], r["have"], r["final"], r["hours_after_close"]) == ("2026-12-28", 40, 39, 39, 2.0)

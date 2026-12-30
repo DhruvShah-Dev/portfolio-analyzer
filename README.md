@@ -153,11 +153,11 @@ This adds two tasks to Windows Task Scheduler. Add `-Remove` to take them away.
 | Task | New York time | What it does |
 |---|---|---|
 | Portfolio US update | 6:30 pm, Monday to Friday | Waits until Yahoo has the day for 98% of stocks (4 more tries, half an hour apart), then runs `daily.py` |
-| Portfolio US check | 8:00 am, Tuesday to Saturday | Runs it again only if prices were missing, incomplete or corrected |
+| Portfolio US check | 8:00 am, Tuesday to Saturday | Runs it again only if prices were missing, incomplete or corrected, without waiting |
 
 - The tasks wake the computer from sleep if Windows allows wake timers, but cannot turn it on. A missed run starts when the computer is back. You must be logged in; a locked screen is fine.
 - A short or failed download never replaces the saved prices. After the last failed try you get a Windows notification. Details are in `data/auto.log`.
-- Yahoo has no fixed publishing time. A [GitHub workflow](.github/workflows/yahoo-timing.yml) checks 20 stocks per market every half hour and writes down only when the day was there, never a price. The results, and a suggested time after 15 trading days, are on the [yahoo-timing branch](https://github.com/DhruvShah-Dev/portfolio-analyzer/tree/yahoo-timing).
+- Yahoo has no fixed publishing time. A [GitHub workflow](.github/workflows/yahoo-timing.yml) checks 40 stocks per market every half hour and writes down only when the day was there, never a price. The results, and a suggested time after 15 trading days, are on the [yahoo-timing branch](https://github.com/DhruvShah-Dev/portfolio-analyzer/tree/yahoo-timing).
 
 ## Data
 
