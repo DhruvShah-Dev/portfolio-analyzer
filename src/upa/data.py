@@ -136,6 +136,51 @@ def recent_sessions() -> pd.DatetimeIndex:
     return drop_unfinished_day(pd.DataFrame(index=d)).index
 
 
+def keep_saved(raw: dict[str, pd.DataFrame], days: int = 10) -> int:
+    """Yahoo sometimes takes back prices it already published. Put the saved ones back, in place, at today's price level (dividends and splits move
+    older prices). Only days on which a stock really traded count, not prices carried forward. Returns how many prices were put back."""
+    try:
+        old = {f: pd.read_parquet(C.RAW / f"{f.lower()}.parquet") for f in FIELDS}
+    except (OSError, ValueError):
+        return 0
+    cols = raw["Close"].columns.intersection(old["Close"].columns)
+    traded = old["Open"].reindex(old["Close"].index)[cols].notna() & old["Volume"].reindex(old["Close"].index)[cols].gt(0)
+    was, done = old["Close"][cols].where(traded), 0
+    for d in was.index[-days:]:
+        if d <= raw["Close"].index[0]:
+            continue
+        now = raw["Close"].loc[d, cols] if d in raw["Close"].index else pd.Series(np.nan, index=cols)
+        level = (raw["Close"][cols].reindex(was.index) / was).loc[:d].iloc[-11:-1].ffill()
+        if level.empty:
+            continue
+        k = level.iloc[-1]
+        lost = cols[now.isna() & was.loc[d].notna() & k.notna()]
+        if not len(lost):
+            continue
+        for f in FIELDS:
+            x = raw[f].reindex(raw[f].index.union([d]))
+            x = x.astype({t: float for t in lost})
+            x.loc[d, lost] = old[f].loc[d, lost].astype(float) * (1.0 if f == "Volume" else k[lost])
+            raw[f] = x
+        done += len(lost)
+    return done
+
+
+def save_all(files: dict[str, pd.DataFrame]) -> None:
+    """Write every file first, then swap them in, so a crash never leaves old and new prices mixed. Refuses when many stocks are missing."""
+    try:
+        before = pd.read_parquet(C.RAW / "close.parquet").shape[1]
+    except (OSError, ValueError):
+        before = 0
+    got = int(files["close"].tail(5).notna().any().sum())
+    if got < 0.95 * before:
+        raise SystemExit(f"Yahoo returned only {got} of {before} stocks. The saved prices were kept; try again later.")
+    for name, x in files.items():
+        x.to_parquet(C.RAW / f"{name}.tmp")
+    for name in files:
+        (C.RAW / f"{name}.tmp").replace(C.RAW / f"{name}.parquet")
+
+
 def update_prices(batch: int = 40, start: str = C.START_DATE, universe_limit: int | None = None) -> None:
     C.RAW.mkdir(parents=True, exist_ok=True)
     uni = load_universe()
@@ -164,24 +209,28 @@ def update_prices(batch: int = 40, start: str = C.START_DATE, universe_limit: in
         wide = wide.loc[:, ~wide.columns.duplicated()]
         wide.index = pd.to_datetime(wide.index).tz_localize(None)
         raw[f] = drop_unfinished_day(wide).sort_index()
+    n = keep_saved(raw)
+    if n:
+        print(f"{n} prices Yahoo no longer shows were kept")
     sessions = recent_sessions()
     raw = repair_days(raw, sessions)
     n = fill_late(raw)
     if n:
         print(f"{n} late daily prices filled from hourly prices")
-    keep = complete_days(raw["Close"])
+    keep, files = complete_days(raw["Close"]), {}
     for f, wide in raw.items():
         wide = wide[wide.index.isin(keep)]
         if f == "Close":
             wide = clean_prices(wide)
-        wide.to_parquet(C.RAW / f"{f.lower()}.parquet")
+        files[f.lower()] = wide
     # market series
     series = {"SPY": C.BENCHMARK, "VIX": C.VIX, **C.EXTRA_SERIES}
     d = _download(list(series.values()), start)
     d.index = pd.to_datetime(d.index).tz_localize(None)
     one = {f: drop_unfinished_day(d[f]).dropna(subset=[C.BENCHMARK]).sort_index() for f in FIELDS}
     m = repair_days(one, sessions)["Close"].rename(columns={v: k for k, v in series.items()})
-    m.dropna(subset=["SPY"]).ffill(limit=5).to_parquet(C.RAW / "market.parquet")
+    files["market"] = m.dropna(subset=["SPY"]).ffill(limit=5)
+    save_all(files)
     print("saved", C.RAW)
 
 

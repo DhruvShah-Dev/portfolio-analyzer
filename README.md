@@ -99,7 +99,7 @@ No GPU? Skip `train_dl.py`, `compare_models.py`, `backtest_timing.py` and `make_
 
 `pick_stocks.py` checks about 5,000 companies. Yahoo may then refuse company-health requests for a while; the next daily run tries again.
 
-**After each market close:** `python scripts/daily.py` updates prices, signals, company health (weekly), the call log and the Strategy page. Around 6:30 pm New York time works well. If Yahoo is missing a day, the script rebuilds it from hourly prices. Retrain about once a quarter by repeating the steps from `train.py` on.
+**After each market close:** `python scripts/daily.py` updates prices, signals, company health (weekly), the call log and the Strategy page. If Yahoo is missing a day, the script keeps the prices it already saved, or rebuilds the day from hourly prices. Retrain about once a quarter by repeating the steps from `train.py` on.
 
 **Optional: hedge-fund and insider pages.** These use SEC EDGAR, which requires a contact in each request. Set it in the same terminal before starting the app (the value is never saved to any file):
 
@@ -141,6 +141,23 @@ The next four were taken before the current design. The content is the same.
 **Smart Money: funds and insiders.** Officers and directors are kept apart from 10% holders, so a large investor building a stake is not mistaken for insider buying.
 
 ![Insider scan table splitting officer/director trades from 10%-holder trades](docs/images/insider-scan.png)
+
+## Automatic updates (Windows)
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\schedule.ps1
+```
+
+This adds two tasks to Windows Task Scheduler. Add `-Remove` to take them away.
+
+| Task | New York time | What it does |
+|---|---|---|
+| Portfolio US update | 6:30 pm, Monday to Friday | Waits until Yahoo has the day for 98% of stocks (4 more tries, half an hour apart), then runs `daily.py` |
+| Portfolio US check | 8:00 am, Tuesday to Saturday | Runs it again only if prices were missing, incomplete or corrected |
+
+- The tasks wake the computer from sleep if Windows allows wake timers, but cannot turn it on. A missed run starts when the computer is back. You must be logged in; a locked screen is fine.
+- A short or failed download never replaces the saved prices. After the last failed try you get a Windows notification. Details are in `data/auto.log`.
+- Yahoo has no fixed publishing time. A [GitHub workflow](.github/workflows/yahoo-timing.yml) checks 20 stocks per market every half hour and writes down only when the day was there, never a price. The results, and a suggested time after 15 trading days, are on the [yahoo-timing branch](https://github.com/DhruvShah-Dev/portfolio-analyzer/tree/yahoo-timing).
 
 ## Data
 

@@ -1,0 +1,39 @@
+name: Yahoo timing
+# Writes down when Yahoo has the day's closing prices for India and the US. Only counts and times are saved, never prices.
+on:
+  schedule:
+    - cron: "17,47 * * * 1-6"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: yahoo-timing
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q yfinance "pandas>=2.2,<3"
+      - name: Open the yahoo-timing branch
+        run: |
+          if git ls-remote --exit-code --heads origin yahoo-timing; then
+            git fetch origin yahoo-timing
+            git worktree add log origin/yahoo-timing
+            cd log && git switch -C yahoo-timing
+          elif [ $? -eq 2 ]; then
+            git worktree add --orphan -b yahoo-timing log
+          else
+            exit 1
+          fi
+      - run: python scripts/yahoo_timing.py log
+      - name: Save
+        run: |
+          cd log
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Timing check"
+          git push origin yahoo-timing
