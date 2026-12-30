@@ -1,6 +1,6 @@
 # When Yahoo has the day's closing prices
 
-Checked every half hour on 40 stocks per market. Last check: 2026-12-30 03:47 UTC.
+Checked every half hour on 40 stocks per market. Last check: 2026-12-30 11:17 UTC.
 
 ## US
 
@@ -8,4 +8,4 @@ Checked every half hour on 40 stocks per market. Last check: 2026-12-30 03:47 UT
 
 ## India
 
-1 of 15 trading days collected. No suggestion yet.
+2 of 15 trading days collected. No suggestion yet.
