@@ -1,6 +1,6 @@
 # When Yahoo has the day's closing prices
 
-Checked every half hour on 40 stocks per market. Last check: 2027-01-01 02:11 UTC.
+Checked every half hour on 40 stocks per market. Last check: 2027-01-01 09:48 UTC.
 
 ## US
 
